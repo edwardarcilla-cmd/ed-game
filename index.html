@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modal Battle Royale: Stable Edition</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --p1: #ff7675; --p2: #74b9ff; --teacher: #6c5ce7; --bg: #f8f9fa; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; padding: 10px; text-align: center; }
+        .hidden { display: none; }
+        #setup-screen, #lobby { background: white; padding: 25px; border-radius: 20px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); max-width: 450px; margin: 30px auto; }
+        .btn { padding: 15px 25px; font-size: 1.1rem; border: none; border-radius: 12px; cursor: pointer; margin: 10px; color: white; font-weight: bold; }
+        .btn-teacher { background: var(--teacher); }
+        .btn-student { background: #00cec9; }
+        #game-screen { display: flex; flex-direction: column; max-width: 600px; margin: auto; }
+        .word-pool, .answer-zone { background: white; border-radius: 15px; padding: 15px; margin: 10px 0; min-height: 80px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; border: 2px solid #dfe6e9; }
+        .word { background: var(--teacher); color: white; padding: 10px 15px; border-radius: 8px; cursor: pointer; font-weight: bold; box-shadow: 0 4px 0 #4834d4; }
+        .word:active { transform: translateY(2px); box-shadow: none; }
+        #room-code-display { background: #eee; padding: 10px; border-radius: 10px; font-family: monospace; font-size: 1.5rem; color: #d63031; word-break: break-all; }
+        .status-dot { height: 10px; width: 10px; background-color: #bbb; border-radius: 50%; display: inline-block; margin-right: 5px; }
+        .online { background-color: #2ecc71; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen">
+        <h1>Modal Battle ⚔️</h1>
+        <p>Reliable Connection Mode</p>
+        <button class="btn btn-teacher" onclick="startAsTeacher()">HOST (Laptop)</button>
+        <button class="btn btn-student" onclick="showStudentJoin()">JOIN (Phone)</button>
+    </div>
+
+    <div id="lobby" class="hidden">
+        <h2 id="lobby-status">Initialising...</h2>
+        <div id="teacher-ui" class="hidden">
+            <p>Type this exact code on the phone:</p>
+            <div id="room-code-display">WAITING...</div>
+            <p id="conn-count"><span class="status-dot" id="dot"></span> No one connected</p>
+            <button class="btn btn-teacher" id="start-btn" onclick="hostStartGame()" disabled style="background:#b2bec3">START GAME</button>
+        </div>
+        <div id="student-ui" class="hidden">
+            <input type="text" id="join-code" placeholder="Enter Teacher's Code" style="text-align:center; padding:15px; font-size:1.1rem; width:80%; border-radius:10px; border:2px solid #ccc;"><br>
+            <button class="btn btn-student" onclick="joinRoom()">CONNECT TO TEACHER</button>
+        </div>
+    </div>
+
+    <div id="game-screen" class="hidden">
+        <div style="display:flex; justify-content:space-between; background:white; padding:10px; border-radius:10px;">
+            <div style="color:var(--p1)">P1: <span id="s1">0</span></div>
+            <div id="q-count">1/40</div>
+            <div style="color:var(--p2)">P2: <span id="s2">0</span></div>
+        </div>
+        <h3 id="status-msg">Go!</h3>
+        <div id="word-pool" class="word-pool"></div>
+        <div id="answer-zone" class="answer-zone"></div>
+        <button class="btn" onclick="checkAnswer()" style="background:#2ecc71; width:100%;">SUBMIT</button>
+    </div>
+
+    <script>
+        // --- 40 QUESTIONS LIST ---
+        const questions = [
+            "she might come to the party", "you must wear a seatbelt", "it could rain this afternoon", "they can't be at home now",
+            "we may visit our grandma", "he must study for exams", "you might find your keys", "it may be cold outside",
+            "i could help with homework", "she can't speak french well", "they might arrive very late", "you must not run here",
+            "we could go to the beach", "it might be a mistake", "he may know the answer", "you can't eat in class",
+            "it must be lunch time", "they could win the game", "she might need some help", "we must leave right now",
+            "i may buy a new bike", "it can't be that expensive", "you could try calling him", "they must be very tired",
+            "she may decide to stay", "we might see a movie", "it could be very dangerous", "you can't park your car here",
+            "they may finish the task", "he must be the doctor", "it might be too late", "she could be at work",
+            "you must listen to music", "they can't see us here", "we may need more time", "he might forget his bag",
+            "it must be very old", "you could lose your way", "she may bring a friend", "they must stay inside now"
+        ];
+
+        let peer, conn, role;
+        let p1Score = 0, p2Score = 0, currentIdx = 0, isLocked = false;
+
+        function startAsTeacher() {
+            role = 'teacher';
+            showLobby();
+            // We let PeerJS generate a random ID which is more stable
+            peer = new Peer(); 
+            peer.on('open', id => {
+                document.getElementById('room-code-display').innerText = id;
+                document.getElementById('lobby-status').innerText = "Lobby Open";
+            });
+            peer.on('connection', c => {
+                conn = c;
+                document.getElementById('dot').classList.add('online');
+                document.getElementById('conn-count').innerText = "Connected! 🎮";
+                document.getElementById('start-btn').disabled = false;
+                document.getElementById('start-btn').style.background = "#2ecc71";
+                setupDataListener();
+            });
+        }
+
+        function showStudentJoin() {
+            role = 'student';
+            showLobby();
+            document.getElementById('lobby-status').innerText = "Student Join";
+            document.getElementById('student-ui').classList.remove('hidden');
+        }
+
+        function showLobby() {
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('lobby').classList.remove('hidden');
+            if(role === 'teacher') document.getElementById('teacher-ui').classList.remove('hidden');
+        }
+
+        function joinRoom() {
+            const code = document.getElementById('join-code').value.trim();
+            if(!code) return alert("Please enter the teacher's code!");
+            peer = new Peer();
+            peer.on('open', () => {
+                conn = peer.connect(code);
+                conn.on('open', () => {
+                    document.getElementById('lobby-status').innerText = "Connected! Wait for teacher...";
+                    setupDataListener();
+                });
+            });
+            peer.on('error', err => alert("Connection failed. Check code!"));
+        }
+
+        function setupDataListener() {
+            conn.on('data', data => {
+                if(data.type === 'START') startGame();
+                if(data.type === 'LOCK') { isLocked = true; p1Score = data.p1; p2Score = data.p2; updateUI(); }
+                if(data.type === 'NEXT') { currentIdx++; loadQuestion(); }
+            });
+        }
+
+        function hostStartGame() {
+            conn.send({type: 'START'});
+            startGame();
+        }
+
+        function startGame() {
+            document.getElementById('lobby').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            isLocked = false;
+            document.getElementById('status-msg').innerText = "Go!";
+            document.getElementById('q-count').innerText = `${currentIdx + 1}/40`;
+            const pool = document.getElementById('word-pool');
+            const zone = document.getElementById('answer-zone');
+            pool.innerHTML = ''; zone.innerHTML = '';
+            
+            let words = questions[currentIdx].split(' ').sort(() => Math.random() - 0.5);
+            words.forEach(w => {
+                let d = document.createElement('div');
+                d.className = 'word'; d.innerText = w;
+                d.onclick = () => { if(!isLocked) (d.parentElement.id === 'word-pool' ? zone : pool).appendChild(d); };
+                pool.appendChild(d);
+            });
+        }
+
+        function checkAnswer() {
+            if(isLocked) return;
+            const ans = Array.from(document.getElementById('answer-zone').children).map(e => e.innerText).join(' ');
+            if(ans.toLowerCase() === questions[currentIdx].toLowerCase()) {
+                if(role === 'teacher') p1Score += 10; else p2Score += 10;
+                updateUI();
+                conn.send({type: 'LOCK', p1: p1Score, p2: p2Score});
+                setTimeout(() => { currentIdx++; conn.send({type: 'NEXT'}); loadQuestion(); }, 2000);
+            } else {
+                alert("Try again!");
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('s1').innerText = p1Score;
+            document.getElementById('s2').innerText = p2Score;
+            if(isLocked) document.getElementById('status-msg').innerText = "Other team won this round!";
+        }
+    </script>
+</body>
+</html>
